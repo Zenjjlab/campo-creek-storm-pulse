@@ -1,0 +1,242 @@
+---
+title: "Storm Pulse Through Campo Creek"
+author: "James Johnson"
+format:
+  html:
+    toc: true
+    number-sections: true
+    code-fold: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+# Project Overview
+
+This project examines the movement of a storm pulse through the Campo Creek synthetic stream network. The analysis combines observed hourly precipitation, observed discharge, calculated effective precipitation, Strahler stream order, and length-based network travel time.
+
+# Storm Selection and Data Preparation
+
+The final analysis window begins on January 15, 2023 at 18:00 UTC and ends on January 17, 2023 at 23:00 UTC. The event contains 54 hourly records. Three precipitation values are missing, and the available discharge observations provide 53.25 hours of coverage.
+
+Observed precipitation is reported in millimeters, and observed discharge is reported in cubic meters per second. Timestamps were parsed and analyzed in UTC.
+
+# Basin and Network
+
+The Campo Creek watershed was analyzed as one basin delineated upstream of the discharge measurement location. The basin covers approximately 212.19 km² and is stored in NAD 1983 UTM Zone 11N, EPSG:26911.
+
+The synthetic network contains 13,481 reaches. Original Strahler orders range from 1 through 8. For map display, orders 1 and 2 are grouped as `1 / 2`, and orders 3 and 4 are grouped as `3 / 4`.
+
+Reach length was calculated from the projected stream-network geometry. The network includes upstream and downstream node identifiers that were used to validate connectivity and route the storm pulse.
+
+![Campo Creek basin and stream network](data/campo_creek_final_map.png)
+
+# Effective Precipitation
+
+The event-derived runoff coefficient was calculated as observed runoff volume divided by rainfall volume. The resulting coefficient was approximately 0.00116442.
+
+Effective precipitation was calculated as:
+
+$$
+P_{\mathrm{effective}} = C \times P
+$$
+
+For this event, total effective precipitation was approximately 0.105 mm, with a maximum hourly effective precipitation of approximately 0.00739 mm.
+
+Effective precipitation is calculated from observed precipitation and the runoff coefficient. It is not a separate observed precipitation dataset.
+
+# Length-Based Pulse Routing
+
+Reach travel time was calculated using:
+
+$$
+t_{\mathrm{reach}} = \alpha \times L_{\mathrm{reach}}
+$$
+
+The effective travel-time coefficient was approximately 0.00026679 hours per meter. At junctions, the maximum cumulative travel time from upstream reaches was carried forward.
+
+The maximum cumulative network travel time was approximately 10.01 hours. Source time for each reach was calculated by subtracting cumulative travel time from the current animation time. Source times were rounded to the nearest hourly observation when joining effective precipitation values.
+
+This routing method represents an effective lagged pulse model. It does not represent measured water velocity or reach-scale discharge.
+
+# Storm Event Results
+
+```{r}
+library(sf)
+library(readr)
+library(dplyr)
+library(knitr)
+
+event_summary <- readr::read_csv(
+  "data/event_runoff_coefficient_summary.csv",
+  show_col_types = FALSE
+)
+
+effective_event <- readr::read_csv(
+  "data/event_with_effective_precipitation.csv",
+  show_col_types = FALSE
+)
+
+network_report <- sf::st_read(
+  "data/campo_creek_network.gpkg",
+  layer = "campo_creek_network",
+  quiet = TRUE
+)
+
+routing_model_summary <- readr::read_csv(
+  "data/routing_model_summary.csv",
+  show_col_types = FALSE
+)
+
+peak_precipitation <- effective_event |>
+  dplyr::filter(!is.na(precip_mm)) |>
+  dplyr::slice_max(
+    precip_mm,
+    n = 1,
+    with_ties = FALSE
+  )
+
+peak_discharge <- effective_event |>
+  dplyr::filter(!is.na(discharge_m3s)) |>
+  dplyr::slice_max(
+    discharge_m3s,
+    n = 1,
+    with_ties = FALSE
+  )
+
+metrics <- data.frame(
+  Metric = c(
+    "Event window",
+    "Basin area",
+    "Number of reaches",
+    "Coordinate system",
+    "Strahler order range",
+    "Total precipitation",
+    "Missing precipitation hours",
+    "Discharge coverage",
+    "Peak hourly precipitation",
+    "Peak observed discharge",
+    "Observed discharge volume",
+    "Runoff coefficient",
+    "Total effective precipitation",
+    "Maximum effective precipitation",
+    "Longest network path",
+    "Maximum cumulative travel time",
+    "Outlet cumulative travel time"
+  ),
+  Value = c(
+    paste(
+      as.character(event_summary$event_start[1]),
+      "to",
+      as.character(event_summary$event_end[1]),
+      "UTC"
+    ),
+    sprintf("%.2f km2", event_summary$basin_area_km2[1]),
+    format(nrow(network_report), big.mark = ","),
+    paste0("EPSG:", sf::st_crs(network_report)$epsg),
+    paste(
+      min(network_report$strahler_order, na.rm = TRUE),
+      "to",
+      max(network_report$strahler_order, na.rm = TRUE)
+    ),
+    sprintf("%.3f mm", event_summary$total_precipitation_mm[1]),
+    as.character(event_summary$missing_precipitation_hours[1]),
+    sprintf("%.2f hours", event_summary$discharge_coverage_hours[1]),
+    paste0(
+      sprintf("%.2f mm", peak_precipitation$precip_mm[1]),
+      " at ",
+      as.character(peak_precipitation$time[1]),
+      " UTC"
+    ),
+    paste0(
+      sprintf("%.3f m3/s", peak_discharge$discharge_m3s[1]),
+      " at ",
+      as.character(peak_discharge$time[1]),
+      " UTC"
+    ),
+    sprintf("%.2f m3", event_summary$runoff_volume_m3[1]),
+    sprintf("%.8f", event_summary$runoff_coefficient[1]),
+    sprintf(
+      "%.3f mm",
+      sum(
+        effective_event$effective_precipitation_mm,
+        na.rm = TRUE
+      )
+    ),
+    sprintf(
+      "%.5f mm",
+      max(
+        effective_event$effective_precipitation_mm,
+        na.rm = TRUE
+      )
+    ),
+    sprintf(
+      "%.2f km",
+      routing_model_summary$longest_network_path_m[1] / 1000
+    ),
+    sprintf(
+      "%.2f hours",
+      routing_model_summary$maximum_cumulative_travel_time_hr[1]
+    ),
+    sprintf(
+      "%.2f hours",
+      routing_model_summary$outlet_cumulative_travel_time_hr[1]
+    )
+  ),
+  stringsAsFactors = FALSE
+)
+
+knitr::kable(
+  metrics,
+  col.names = c("Metric", "Value"),
+  caption = "Campo Creek storm-event and network metrics"
+)
+```
+
+# Storm Pulse Animation
+
+![Campo Creek storm-event summary](data/campo_creek_three_panel_static.png)
+
+![Campo Creek storm pulse animation](data/campo_creek_storm_animation.gif)
+
+# Assumptions and Limitations
+
+This first version uses:
+
+- One gage-delineated basin
+- One storm event
+- One basin-wide runoff coefficient
+- Observed discharge at the outlet
+- Length-based effective travel time
+- Hourly source-time rounding
+- Strahler order for network line widths
+
+The model does not represent measured channel velocity, reach-scale discharge, flood depth, two-dimensional inundation, or multiple storm events.
+
+# Reproducibility
+
+The analysis was completed in RStudio using R, `sf`, `terra`, `readr`, `lubridate`, and `dplyr`. ArcGIS Pro was used to prepare the DEM-derived spatial products and synthetic stream network.
+
+---
+
+## Quarto
+
+Quarto enables you to weave together content and executable code into a finished document. To learn more about Quarto see <https://quarto.org>.
+
+## Running Code
+
+When you click the **Render** button a document will be generated that includes both content and the output of embedded code. You can embed code like this:
+
+```{r}
+1 + 1
+```
+
+You can add options to executable code like this
+
+```{r}
+#| echo: false
+2 * 2
+```
+
+The `echo: false` option disables the printing of code (only output is displayed).
