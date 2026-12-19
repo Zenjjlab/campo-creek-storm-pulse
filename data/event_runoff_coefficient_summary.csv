@@ -1,0 +1,2 @@
+event_start,event_end,rows,basin_area_km2,total_precipitation_mm,rainfall_volume_m3,runoff_volume_m3,runoff_depth_mm,runoff_coefficient,missing_precipitation_hours,discharge_coverage_hours
+2023-01-15T18:00:00Z,2023-01-17T23:00:00Z,54,212.19011,90.42399999999999,19187078.50664,22341.822066,0.10529153345554136,0.0011644202142743229,3,53.25
